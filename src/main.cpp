@@ -8,40 +8,26 @@
 #define LED_GREEN LED_BUILTIN
 #endif
 
-uint8_t bcdToDec(uint8_t val) {
-    return (val >> 4) * 10 + (val & 0x0F);
-}
+// BCD <-> Dezimal Funktionen
+uint8_t bcdToDec(uint8_t val) { return (val >> 4) * 10 + (val & 0x0F); }
+uint8_t decToBcd(uint8_t val) { return ((val / 10) << 4) | (val % 10); }
 
-void scanI2C() {
-    Serial.println("Starte I2C Scan...");
-
-    Wire.setPins(D6, D7);
-    Wire.begin();
-
-    for (byte addr = 1; addr < 127; ++addr) {
-        Serial.print("Adr 0x");
-        if (addr < 16) Serial.print("0");
-        Serial.print(addr, HEX);
-        Serial.print(": ");
-
-        Wire.beginTransmission(addr);
-        uint8_t err = Wire.endTransmission();
-
-        if (err == 0) {
-            Serial.println("OK");
-        } else if (err == 4) {
-            Serial.println("Fehler");
-        } else {
-            Serial.println("---");
-        }
-
-        delay(10); // ein bisschen Pause für stabilen Scan
-    }
-    Serial.println("Scan fertig");
+// Einmaliges Setzen der RTC-Zeit
+void setDS3231() {
+    Wire.beginTransmission(DS3231_ADDRESS);
+    Wire.write(0x00); // Start bei Sekunden
+    Wire.write(decToBcd(0));   // Sekunden
+    Wire.write(decToBcd(30));  // Minuten
+    Wire.write(decToBcd(14));  // Stunden (24h)
+    Wire.write(decToBcd(4));   // Wochentag (1=Mo)
+    Wire.write(decToBcd(18));  // Tag
+    Wire.write(decToBcd(3));   // Monat
+    Wire.write(decToBcd(26));  // Jahr = 2026 → 0x26
+    Wire.endTransmission();
 }
 
 void setup() {
-    Serial.begin(115200);
+     Serial.begin(115200);
 
     // Warte, bis USB Serial bereit ist
     uint32_t start = millis();
@@ -55,47 +41,42 @@ void setup() {
     Wire.setPins(D6, D7);
     Wire.begin();
 
-    scanI2C();
+    setDS3231(); // einmal Datum/Uhrzeit setzen
+    Serial.println("DS3231 Zeit gesetzt!");
 }
 
 void loop() {
-    Serial.println("Loop läuft...");
-
+    // RTC auslesen
     Wire.beginTransmission(DS3231_ADDRESS);
-    Wire.write(0x00);
-
+    Wire.write(0x00); // Start bei Sekunden
     if (Wire.endTransmission() != 0) {
         Serial.println("Fehler beim DS3231 (kein ACK!)");
     } else {
         Wire.requestFrom(DS3231_ADDRESS, 7);
-
         if (Wire.available() >= 7) {
             uint8_t sec = bcdToDec(Wire.read() & 0x7F);
             uint8_t min = bcdToDec(Wire.read());
             uint8_t hour = bcdToDec(Wire.read());
-            Wire.read();
+            Wire.read(); // Wochentag ignorieren
             uint8_t day = bcdToDec(Wire.read());
             uint8_t month = bcdToDec(Wire.read());
             uint8_t year = bcdToDec(Wire.read());
 
             Serial.print("Zeit: ");
-            Serial.print(hour);
-            Serial.print(":");
-            Serial.print(min);
-            Serial.print(":");
+            Serial.print(hour); Serial.print(":");
+            Serial.print(min);  Serial.print(":");
             Serial.print(sec);
 
             Serial.print("  Datum: ");
-            Serial.print(day);
-            Serial.print(".");
-            Serial.print(month);
-            Serial.print(".20");
+            Serial.print(day); Serial.print(".");
+            Serial.print(month); Serial.print(".20");
             Serial.println(year);
         } else {
             Serial.println("Fehler beim Lesen vom DS3231!");
         }
     }
 
+    // LED blinkt
     digitalWrite(LED_GREEN, !digitalRead(LED_GREEN));
     delay(2000);
 }
